@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disc Studio</title>
+<style>
+/* Layout: tool workbench. Top bar with drive + geometry status, three tabs, a job drawer pinned to the bottom. */
+:root {
+  --bg: #eceef2; --surface: #ffffff; --sunken: #e2e5eb; --fg: #18202c; --muted: #5a6475; --line: #cfd4dc;
+  --accent: #2b67d1; --accent-fg: #fff; --ok: #1d8a4e; --warn: #b7791f; --bad: #c2382b;
+  --cyan: #13a9cf; --orange: #e8701a; --stage: #d9dde4;
+  --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111419; --surface: #191d24; --sunken: #0e1115; --fg: #e3e7ee; --muted: #94a0b2; --line: #2b323d;
+    --accent: #6b9ef2; --accent-fg: #0b0e13; --ok: #4cc283; --warn: #e0a84a; --bad: #f07466; --stage: #0b0d11; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--sans); padding-bottom: 64px; }
+header.top { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+header.top h1 { font-size: 17px; margin: 0 8px 0 0; letter-spacing: -.01em; }
+.chip { font: 12px var(--mono); padding: 3px 8px; border-radius: 999px; background: var(--sunken); color: var(--muted); white-space: nowrap; }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+nav.tabs { display: flex; gap: 4px; margin-left: auto; }
+nav.tabs button { border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font: inherit; color: var(--muted); cursor: pointer; }
+nav.tabs button[aria-selected="true"] { background: var(--fg); color: var(--bg); }
+main { max-width: 1400px; margin: 0 auto; padding: 16px; }
+section.tab[hidden] { display: none; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+@media (max-width: 980px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.card h3 { margin: 0; font-size: 15px; }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+button, .btn { font: inherit; font-size: 13px; padding: 6px 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--sunken); color: var(--fg); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+button.danger { color: var(--bad); }
+button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.f { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+input[type=number], input[type=text], select { font: 13px var(--mono); padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--fg); width: 100%; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+p.note { margin: 0; font-size: 12.5px; color: var(--muted); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 700px) { .steps { grid-template-columns: minmax(0, 1fr); } }
+.step { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
+.step b { font-size: 14px; }
+.list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+.list button { text-align: left; display: flex; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 12px; }
+.list button[aria-current="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--sunken)); }
+img.pattern { width: 100%; max-width: 340px; border-radius: 50%; background: #fff; align-self: center; }
+.viewer { position: relative; background: var(--stage); border-radius: 10px; overflow: hidden; height: min(72vh, 820px); min-height: 360px; touch-action: none; }
+.viewer canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+.viewer .hint { position: absolute; left: 10px; bottom: 10px; right: 10px; font-size: 12px; color: #fff; background: rgba(0,0,0,.55); padding: 6px 9px; border-radius: 6px; pointer-events: none; }
+.viewer .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; }
+.modes button { font-size: 12.5px; }
+.count { font: 11px var(--mono); opacity: .8; margin-left: 4px; }
+.warnings { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--warn); display: flex; flex-direction: column; gap: 3px; }
+table.cands { width: 100%; border-collapse: collapse; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+table.cands td, table.cands th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+table.cands th { color: var(--muted); font-weight: 500; }
+table.cands td:first-child, table.cands th:first-child { text-align: left; }
+table.cands tr.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.badge { font: 11px var(--mono); padding: 1px 6px; border-radius: 4px; }
+.badge.ok { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+.badge.warn { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+img.overlay { width: 100%; border-radius: 8px; cursor: zoom-in; background: #000; }
+.confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.disc-stage { background: var(--stage); border-radius: 10px; padding: 12px; position: relative; }
+.disc-stage canvas { width: 100%; max-width: min(100%, 78vh); margin: 0 auto; aspect-ratio: 1; display: block; touch-action: none; cursor: grab; }
+.disc-stage.drop::after { content: "Drop the picture here"; position: absolute; inset: 12px; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 8px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--stage) 75%, transparent); }
+label.slider { display: grid; grid-template-columns: 82px minmax(0, 1fr) 68px; gap: 8px; align-items: center; font-size: 13px; }
+label.slider output { font: 12px var(--mono); text-align: right; color: var(--muted); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.designs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.design { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
+.design img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 50%; background: #fff; }
+.design code { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+footer.job { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); z-index: 6; }
+footer.job .bar { display: flex; gap: 10px; align-items: center; padding: 8px 16px; flex-wrap: wrap; }
+footer.job .name { font-weight: 600; font-size: 13px; }
+footer.job .last { font: 12px var(--mono); color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+progress { width: 160px; height: 8px; accent-color: var(--accent); }
+footer.job pre { margin: 0; max-height: 40vh; overflow: auto; padding: 8px 16px 12px; font: 12px/1.4 var(--mono); color: var(--muted); border-top: 1px solid var(--line); white-space: pre-wrap; }
+.toast { position: fixed; right: 16px; bottom: 70px; background: var(--fg); color: var(--bg); padding: 9px 14px; border-radius: 8px; font-size: 13px; z-index: 9; max-width: min(460px, 90vw); }
+.inline-confirm { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--bad); flex-wrap: wrap; }
+dialog { border: 0; padding: 0; background: #000; max-width: 96vw; max-height: 96vh; }
+dialog img { display: block; max-width: 96vw; max-height: 96vh; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Disc Studio</h1>
+  <span class="chip" id="driveChip">drive: …</span>
+  <span class="chip" id="geoChip">geometry: …</span>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="disc" aria-selected="true">Disc</button>
+    <button role="tab" data-tab="cal" aria-selected="false">Calibrate</button>
+    <button role="tab" data-tab="pic" aria-selected="false">Picture</button>
+  </nav>
+</header>
+
+<main>
+<!-- ============================================================ DISC -->
+<section class="tab" id="tab-disc">
+  <div class="grid2">
+    <div class="stack">
+      <div class="card">
+        <h2>Disc in the drive</h2>
+        <dl class="kv" id="driveInfo"><dt>Status</dt><dd>checking…</dd></dl>
+        <div class="row">
+          <button id="driveRefresh">Check again</button>
+          <button id="useSectors">Use this disc's capacity</button>
+          <button id="eject">Eject</button>
+        </div>
+        <div class="row" id="eraseRow">
+          <button class="danger" id="eraseQuick">Erase CD-RW…</button>
+          <button class="danger" id="eraseFull">Full erase…</button>
+        </div>
+        <p class="note">Burning needs a blank CD-R/CD-RW or a blank single-layer DVD-R/DVD+R. A CD-RW that has data on it must be erased first. Erasing deletes everything on it. DVD-R can't be erased.</p>
+      </div>
+      <div class="card">
+        <h2>How it works</h2>
+        <ol class="note" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
+          <li><b>Calibrate</b> once per disc brand: burn three test patterns, photograph each, mark points, and apply the result. Use a new blank disc for every pattern.</li>
+          <li><b>Picture</b>: place your image, generate the track, burn it.</li>
+          <li>The geometry on the right is what every new track uses. Calibration results land there.</li>
+        </ol>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Disc geometry</h2>
+      <div class="row" role="group" aria-label="Disc type">
+        <button id="kindCd" aria-pressed="false">CD</button>
+        <button id="kindDvd" aria-pressed="false">DVD</button>
+      </div>
+      <div class="row">
+        <select id="presetSel" style="flex:1;min-width:0"></select>
+        <button id="presetLoad">Load preset</button>
+      </div>
+      <p class="note" id="paramSource"></p>
+      <div class="fields">
+        <label class="f">Inner radius r0 (mm)<input type="number" step="0.0001" id="pR0"></label>
+        <label class="f">Outer radius r1 (mm)<input type="number" step="0.0001" id="pR1"></label>
+        <label class="f">Sectors<input type="number" step="1" id="pSectors"></label>
+        <label class="f">Pitch linear<input type="number" step="0.0001" id="pPL"></label>
+        <label class="f">Pitch quadratic<input type="number" step="0.0001" id="pPQ"></label>
+        <label class="f">Pitch cubic<input type="number" step="0.0001" id="pPC"></label>
+      </div>
+      <p class="note" id="usableNote"></p>
+      <label class="confirm" id="interleaveRow"><input type="checkbox" id="pInterleave"> CD-DA delay interleave (leave on)</label>
+      <div class="row">
+        <button class="primary" id="paramSave">Save geometry</button>
+        <button id="paramReset">Reset to defaults</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ CALIBRATE -->
+<section class="tab" id="tab-cal" hidden>
+  <div class="stack">
+    <div class="card">
+      <h2>1 · Make a calibration disc</h2>
+      <div class="steps">
+        <div class="step"><b>Coarse</b><p class="note">Three wide bands. You mark six band edges along one line. Start here.</p><button data-new="coarse">New coarse pattern</button></div>
+        <div class="step"><b>Boundary</b><p class="note">Light and dark halves. You trace where they meet. After coarse is applied.</p><button data-new="boundary">New boundary pattern</button></div>
+        <div class="step"><b>Fine</b><p class="note">Crosshair and circles. You trace one thin arm. Repeat until it comes out straight.</p><button data-new="fine">New fine pattern</button></div>
+      </div>
+      <p class="note">Each pattern is generated with the current geometry (CD or DVD, as chosen on the Disc tab). Burn it to a new blank disc, then photograph that disc. If a measured preset matches your discs, load it and start at boundary.</p>
+    </div>
+
+    <div class="grid2">
+      <div class="stack">
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h2 id="markTitle">2 · Mark the photo</h2>
+            <div class="row">
+              <label class="btn" for="photoFile" id="photoBtn">Upload photo…</label>
+              <input type="file" id="photoFile" accept="image/*" hidden>
+            </div>
+          </div>
+          <div class="row modes" id="modes"></div>
+          <div class="viewer" id="viewer">
+            <canvas id="photoCanvas"></canvas>
+            <div class="empty" id="viewerEmpty">Pick a calibration disc on the right, then upload a photo of it.</div>
+            <div class="hint" id="viewerHint" hidden></div>
+          </div>
+          <div class="row">
+            <button id="undoPt">Undo last point</button>
+            <button id="delPt" disabled>Delete selected</button>
+            <button id="newSeg" hidden>New segment</button>
+            <button id="fitView">Fit to view</button>
+            <span class="note">Scroll: zoom · Right-drag or Shift-drag: pan · Drag a point to move it</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <h2>Calibration discs</h2>
+          <div class="list" id="targetList"><p class="note">None yet.</p></div>
+        </div>
+        <div class="card" id="targetCard" hidden>
+          <h3 id="tTitle"></h3>
+          <img class="pattern" id="tPattern" alt="Calibration pattern as it should appear on the disc">
+          <dl class="kv" id="tInfo"></dl>
+          <div class="row">
+            <label class="f" style="flex-direction:row;align-items:center;gap:6px">Speed
+              <select id="tSpeed" class="speedSel" style="width:auto"></select></label>
+            <button id="tDummy">Test burn (laser off)</button>
+            <button class="primary" id="tBurn">Burn</button>
+          </div>
+          <div class="row"><button class="danger" id="tDelete">Delete this disc's files…</button></div>
+        </div>
+        <div class="card" id="solveCard" hidden>
+          <h2>3 · Solve</h2>
+          <label class="f" id="rangeRow" style="flex-direction:row;align-items:center;gap:6px">Search range
+            <select id="rangeSel" style="width:auto"><option value="0.01">±0.01 mm (default)</option><option value="0.02">±0.02 mm</option><option value="0.05">±0.05 mm</option></select></label>
+          <label class="confirm" id="fitPitchRow"><input type="checkbox" id="fitPitch" checked> Fit three-coefficient track pitch (needs 12+ points over 60% of the band)</label>
+          <button class="primary" id="solveBtn">Solve</button>
+          <div id="solveOut"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ PICTURE -->
+<section class="tab" id="tab-pic" hidden>
+  <div class="grid2">
+    <div class="stack">
+      <div class="disc-stage" id="discStage">
+        <canvas id="discCanvas" width="900" height="900" aria-label="Disc layout. Drag to move, scroll to zoom."></canvas>
+      </div>
+      <div class="card">
+        <h2>Generated tracks</h2>
+        <div class="designs" id="designList"><p class="note">None yet.</p></div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h2>Picture</h2>
+        <div class="row">
+          <label class="btn" for="picFile">Open picture…</label><input type="file" id="picFile" accept="image/*" hidden>
+          <button id="picCenter">Center</button><button id="picFill">Fill ring</button><button id="picFit">Fit inside</button>
+        </div>
+        <p class="note" id="picNote">Showing a sample. Drop, paste or open your own picture.</p>
+        <label class="slider">Size <input type="range" id="sSize" min="10" max="300" step="0.5"><output id="oSize"></output></label>
+        <label class="slider">Rotate <input type="range" id="sRot" min="-180" max="180" step="1"><output id="oRot"></output></label>
+        <label class="slider">Move X <input type="range" id="sX" min="-60" max="60" step="0.25"><output id="oX"></output></label>
+        <label class="slider">Move Y <input type="range" id="sY" min="-60" max="60" step="0.25"><output id="oY"></output></label>
+        <div class="row"><button id="picMirror" aria-pressed="false">Mirror</button></div>
+      </div>
+      <div class="card">
+        <h2>Tone</h2>
+        <label class="slider">Brightness <input type="range" id="sBri" min="-100" max="100" step="1"><output id="oBri"></output></label>
+        <label class="slider">Contrast <input type="range" id="sCon" min="-100" max="100" step="1"><output id="oCon"></output></label>
+        <div class="row"><button id="picInvert" aria-pressed="false">Invert</button><button id="picBg">Background: white</button></div>
+        <label class="slider">Dither <input type="range" id="sDither" min="0" max="100" step="5" value="75"><output id="oDither"></output></label>
+        <div class="row">
+          <label class="f" style="flex-direction:row;align-items:center;gap:6px">Grey levels <select id="selLevels" style="width:auto"><option value="2">2</option><option value="4">4</option></select></label>
+          <label class="confirm"><input type="checkbox" id="chkGamma"> sRGB linearisation</label>
+        </div>
+        <p class="note">Dither turns grey areas into fine dot patterns, so midtones survive on a two-tone disc.</p>
+      </div>
+      <div class="card">
+        <h2>Generate</h2>
+        <label class="f">Name (optional)<input type="text" id="picName" maxlength="40" placeholder="e.g. logo"></label>
+        <button class="primary" id="picGenerate">Generate</button>
+        <p class="note">Uses the current disc geometry. The preview shows the track read back the way the disc should look.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="job" id="job">
+  <div class="bar">
+    <span class="name" id="jobName">No job running</span>
+    <progress id="jobProg" max="1" value="0" hidden></progress>
+    <span class="last" id="jobLast"></span>
+    <button id="jobCancel" hidden>Cancel</button>
+    <button id="jobToggle">Log</button>
+  </div>
+  <pre id="jobLog" hidden></pre>
+</footer>
+<dialog id="zoomDlg"><img id="zoomImg" alt="Full-size overlay"></dialog>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, opts);
+  const isJson = (r.headers.get('content-type') || '').includes('json');
+  const body = isJson ? await r.json() : null;
+  if (!r.ok) throw new Error(body?.error || `${r.status} ${r.statusText}`);
+  return body;
+};
+const post = (path, data) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data ?? {}) });
+let toastTimer;
+function toast(msg) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.append(t);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 5000);
+}
+const fmt = (v, d = 4) => Number(v).toFixed(d);
+
+// ------------------------------------------------------------ tabs
+function showTab(name) {
+  document.querySelectorAll('nav.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  document.querySelectorAll('section.tab').forEach(s => s.hidden = s.id !== 'tab-' + name);
+  try { localStorage.setItem('tab', name); } catch {}
+  if (name === 'pic') design.redraw();
+  if (name === 'cal') viewer.resize();
+}
+document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+// ------------------------------------------------------------ state polling
+let S = null, lastJobRunning = false;
+async function refresh() {
+  try {
+    S = await api('/api/state');
+    renderParams(); renderJob(); renderTargets(); renderDesigns();
+    if (lastJobRunning && !S.job.running) { toast(`${S.job.name}: ${S.job.ok ? 'done' : 'stopped'}`); checkDrive(); }
+    lastJobRunning = S.job.running;
+  } catch (e) { $('jobName').textContent = 'Server not reachable'; }
+  setTimeout(refresh, S?.job?.running ? 1000 : 4000);
+}
+
+// ------------------------------------------------------------ job drawer
+function renderJob() {
+  const j = S.job;
+  $('jobName').textContent = j.name ? (j.running ? j.name + '…' : `${j.name}: ${j.ok ? 'done' : 'stopped'}`) : 'No job running';
+  $('jobProg').hidden = !j.running; $('jobProg').value = j.progress;
+  $('jobLast').textContent = j.log.length ? j.log[j.log.length - 1] : '';
+  $('jobCancel').hidden = !j.running;
+  const pre = $('jobLog'), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+  pre.textContent = j.log.join('\n'); if (atEnd) pre.scrollTop = pre.scrollHeight;
+  document.querySelectorAll('[data-needs-idle]').forEach(b => b.disabled = j.running);
+}
+$('jobToggle').onclick = () => { $('jobLog').hidden = !$('jobLog').hidden; };
+$('jobCancel').onclick = () => post('/api/job/cancel');
+
+// ------------------------------------------------------------ drive
+let driveState = null;
+async function checkDrive() {
+  $('driveChip').textContent = 'drive: checking…'; $('driveChip').className = 'chip';
+  try {
+    const d = driveState = await api('/api/drive');
+    if (d.busy) { $('driveChip').textContent = 'drive: busy'; return; }
+    let text, cls;
+    if (!d.present) { text = 'no disc'; cls = 'warn'; }
+    else if (d.blank && d.recordable) { text = `blank ${d.type} · ${d.capacitySectors} sectors`; cls = 'ok'; }
+    else if (d.recordable || d.erasable) { text = `${d.type} with data${d.erasable ? ' (erasable)' : ''}`; cls = 'warn'; }
+    else { text = `${d.type}${d.label ? ' "' + d.label + '"' : ''}, not writable`; cls = 'bad'; }
+    $('driveChip').textContent = 'drive: ' + text; $('driveChip').className = 'chip ' + cls;
+    const cap = d.capacitySectors ? (d.discKind === 'cd' ? `${d.capacitySectors} sectors (${(d.capacitySectors / 75 / 60).toFixed(1)} min)` : `${d.capacitySectors} sectors (${(d.capacitySectors * 2048 / 1e9).toFixed(2)} GB)`) : '—';
+    const rows = [['Status', d.present ? text : 'No disc in the drive'], ['Type', d.type || '—'], ['Blank', d.present ? (d.blank ? 'yes' : 'no') : '—'],
+      ['Capacity', cap], [d.discKind === 'dvd' ? 'Media ID' : 'Maker', d.manufacturer || '—'], ['Erasable', d.erasable ? 'yes' : 'no']];
+    $('driveInfo').innerHTML = '';
+    for (const [k, v] of rows) { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; $('driveInfo').append(dt, dd); }
+    $('useSectors').disabled = !(d.blank && d.capacitySectors);
+    $('eraseQuick').disabled = $('eraseFull').disabled = !(d.erasable && d.discKind === 'cd');
+    suggestPreset(d);
+  } catch (e) { $('driveChip').textContent = 'drive: error'; }
+}
+$('driveRefresh').onclick = checkDrive;
+$('eject').onclick = async () => { await post('/api/drive/eject'); setTimeout(checkDrive, 1500); };
+$('useSectors').onclick = async () => { try { await post('/api/drive/sectors'); toast('Sector count taken from the disc.'); refresh(); } catch (e) { toast(e.message); } };
+function confirmInline(anchor, text, action) {
+  const box = document.createElement('div'); box.className = 'inline-confirm';
+  box.append(text + ' ');
+  const yes = document.createElement('button'); yes.className = 'danger'; yes.textContent = 'Yes, erase';
+  const no = document.createElement('button'); no.textContent = 'Cancel';
+  box.append(yes, no); anchor.after(box); anchor.hidden = true;
+  const done = () => { box.remove(); anchor.hidden = false; };
+  no.onclick = done; yes.onclick = () => { done(); action(); };
+}
+$('eraseQuick').onclick = () => confirmInline($('eraseRow'), 'Erase everything on the CD-RW (quick, ~1 min)?', () => post('/api/drive/erase', { full: false }).then(refresh).catch(e => toast(e.message)));
+$('eraseFull').onclick = () => confirmInline($('eraseRow'), 'Erase the whole CD-RW surface (10+ min)?', () => post('/api/drive/erase', { full: true }).then(refresh).catch(e => toast(e.message)));
+
+// ------------------------------------------------------------ geometry params
+let paramsDirty = false;
+['pR0', 'pR1', 'pSectors', 'pPL', 'pPQ', 'pPC', 'pInterleave'].forEach(id => $(id).addEventListener('input', () => paramsDirty = true));
+function renderParams() {
+  const p = S.params;
+  $('kindCd').setAttribute('aria-pressed', S.kind === 'cd'); $('kindDvd').setAttribute('aria-pressed', S.kind === 'dvd');
+  $('interleaveRow').hidden = S.kind !== 'cd';
+  $('usableNote').textContent = S.kind === 'dvd' ? `Picture area uses ${p.resolvedUsableSectors} of ${p.sectors} sectors.` : '';
+  if (loadedPresetKind !== S.kind) loadPresets();
+  $('geoChip').textContent = `${S.kind.toUpperCase()} · r0 ${fmt(p.r0, 3)} · r1 ${fmt(p.r1, 3)} · ${p.sectors} sectors${p.pitchLinear || p.pitchQuadratic || p.pitchCubic ? ' · pitch fitted' : ''}`;
+  $('geoChip').className = 'chip ' + ((p.source || '').includes('calibration') ? 'ok' : '');
+  $('paramSource').textContent = 'Source: ' + (p.source || 'unknown');
+  if (!paramsDirty) {
+    $('pR0').value = p.r0; $('pR1').value = p.r1; $('pSectors').value = p.sectors;
+    $('pPL').value = p.pitchLinear; $('pPQ').value = p.pitchQuadratic; $('pPC').value = p.pitchCubic; $('pInterleave').checked = p.interleave;
+  }
+  design.setRing(p.r0, p.r1, S.imageRadius);
+  document.querySelectorAll('.speedSel').forEach(sel => setSpeeds(sel));
+}
+const SPEEDS = { cd: [[4, '4×'], [8, '8×'], [16, '16×'], [24, '24×']], dvd: [[2, '2×'], [4, '4×'], [8, '8×']] };
+function setSpeeds(sel, kind = S.kind) {
+  if (sel.dataset.kind === kind) return; sel.dataset.kind = kind; sel.innerHTML = '';
+  for (const [v, l] of SPEEDS[kind]) { const o = document.createElement('option'); o.value = v; o.textContent = l; sel.append(o); }
+  sel.value = kind === 'dvd' ? 4 : 16;
+}
+let loadedPresetKind = null, presets = [];
+async function loadPresets() {
+  loadedPresetKind = S.kind;
+  presets = await api('/api/presets');
+  const sel = $('presetSel'); sel.innerHTML = '';
+  for (const p of presets) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.append(o); }
+  if (driveState) suggestPreset(driveState);
+}
+function suggestPreset(d) {
+  // Pick a measured preset whose brand matches the disc's media ID (MCC = Verbatim/Mitsubishi, RITEK = Ritek).
+  if (!d?.manufacturer || d.discKind !== S.kind || !presets.length) return;
+  const id = d.manufacturer.toUpperCase(), plus = (d.type || '').includes('+');
+  const want = id.startsWith('MCC') ? (plus ? 'verbatim-dvd-plus-r' : 'verbatim-dvd-r-azo') : id.startsWith('RITEK') ? (plus ? 'ritek-dvd-plus-r' : 'ritek-dvd-r') : id.includes('PHILIPS') ? 'philips' : null;
+  const hit = want && presets.find(p => p.id.startsWith(want));
+  if (hit) $('presetSel').value = hit.id;
+}
+$('kindCd').onclick = () => post('/api/kind', { kind: 'cd' }).then(() => { paramsDirty = false; refresh(); });
+$('kindDvd').onclick = () => post('/api/kind', { kind: 'dvd' }).then(() => { paramsDirty = false; refresh(); });
+$('presetLoad').onclick = async () => { try { await post('/api/presets/apply', { id: $('presetSel').value }); paramsDirty = false; toast('Preset loaded into the disc geometry.'); refresh(); } catch (e) { toast(e.message); } };
+$('paramSave').onclick = async () => {
+  try {
+    await post('/api/params', { r0: +$('pR0').value, r1: +$('pR1').value, sectors: +$('pSectors').value,
+      pitchLinear: +$('pPL').value, pitchQuadratic: +$('pPQ').value, pitchCubic: +$('pPC').value, interleave: $('pInterleave').checked, source: 'edited by hand',
+      kind: S.kind, usableSectors: S.params.usableSectors });
+    paramsDirty = false; toast('Geometry saved.'); refresh();
+  } catch (e) { toast(e.message); }
+};
+$('paramReset').onclick = async () => { await post('/api/params/reset'); paramsDirty = false; refresh(); };
+
+// ------------------------------------------------------------ calibration targets
+let selTargetId = null;
+const stageName = { coarse: 'Coarse', boundary: 'Boundary', fine: 'Fine' };
+document.querySelectorAll('[data-new]').forEach(b => { b.dataset.needsIdle = ''; b.onclick = async () => {
+  try { const r = await post('/api/targets', { stage: b.dataset.new }); selTargetId = r.id; await refresh(); selectTarget(r.id); toast(S.kind === 'dvd' ? 'Generating the DVD pattern image. It takes a few minutes.' : 'Generating the pattern track. It takes about 30 seconds.'); }
+  catch (e) { toast(e.message); }
+}; });
+function renderTargets() {
+  const list = $('targetList');
+  const key = JSON.stringify(S.targets.map(t => [t.id, t.hasTrack, !!t.photo, !!t.solve])) + selTargetId + S.job.running;
+  if (list.dataset.key === key) return; list.dataset.key = key;
+  list.innerHTML = '';
+  if (!S.targets.length) { list.innerHTML = '<p class="note">None yet. Start with a coarse pattern.</p>'; return; }
+  for (const t of S.targets) {
+    const b = document.createElement('button');
+    b.setAttribute('aria-current', t.id === selTargetId);
+    const left = document.createElement('span'); left.textContent = `${(t.kind || 'cd').toUpperCase()} ${stageName[t.stage] || t.stage} · ${t.id.slice(4, 8)} ${t.id.slice(9, 11)}:${t.id.slice(11, 13)}${t.id.includes('selftest') ? ' (test)' : ''}`;
+    const right = document.createElement('span'); right.textContent = t.solve ? 'solved' : t.photo ? 'photo' : t.hasTrack ? 'ready' : '…';
+    b.append(left, right); b.onclick = () => selectTarget(t.id); list.append(b);
+  }
+  if (selTargetId) updateTargetCard();
+  else if (!renderTargets.done) { renderTargets.done = true; const first = S.targets.find(t => !t.id.includes('selftest')) || S.targets[0]; if (first) selectTarget(first.id); }
+}
+const target = () => S?.targets.find(t => t.id === selTargetId);
+function selectTarget(id) {
+  selTargetId = id; $('targetList').dataset.key = '';
+  renderTargets(); updateTargetCard();
+  const t = target(); if (!t) return;
+  marks.load(t.stage, t.marks);
+  viewer.setPhoto(t.photo);
+  solveView.show(t.solve ? JSON.parse(JSON.stringify(t.solve)) : null);
+}
+function updateTargetCard() {
+  const t = target(); $('targetCard').hidden = !t; $('solveCard').hidden = !t;
+  if (!t) return;
+  $('tTitle').textContent = `${(t.kind || 'cd').toUpperCase()} ${stageName[t.stage]} pattern · ${t.id}`;
+  setSpeeds($('tSpeed'), t.kind || 'cd');
+  const src = `/work/targets/${t.id}/pattern.png`; if (!$('tPattern').src.endsWith(src)) $('tPattern').src = src;
+  const p = t.params || {};
+  $('tInfo').innerHTML = '';
+  for (const [k, v] of [[t.kind === 'dvd' ? 'Image' : 'Track', t.hasTrack ? 'ready to burn' : 'generating…'], ['Made with', `r0 ${fmt(p.r0 ?? 0, 3)} · r1 ${fmt(p.r1 ?? 0, 3)}`], ['Sectors', p.sectors]]) {
+    const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; $('tInfo').append(dt, dd);
+  }
+  $('tBurn').disabled = $('tDummy').disabled = !t.hasTrack || S.job.running;
+  $('fitPitchRow').hidden = t.stage !== 'fine';
+  $('rangeRow').hidden = t.stage !== 'boundary';
+}
+const burn = (track, dummy, speed) => post('/api/burn', { track, dummy, speed: +speed }).then(() => { toast(dummy ? 'Test burn started (laser off).' : 'Burning…'); refresh(); }).catch(e => toast(e.message));
+$('tDummy').onclick = () => burn(target().track, true, $('tSpeed').value);
+$('tBurn').onclick = () => burn(target().track, false, $('tSpeed').value);
+$('tDelete').onclick = () => confirmInline($('tDelete').parentElement, 'Delete this pattern, its photo and its marks?', async () => {
+  await api(`/api/targets/${selTargetId}`, { method: 'DELETE' }); selTargetId = null; $('targetCard').hidden = $('solveCard').hidden = true;
+  viewer.setPhoto(null); refresh();
+});
+
+// ------------------------------------------------------------ photo upload (orientation baked in, size limits as the app)
+$('photoFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file || !selTargetId) { toast('Pick a calibration disc first.'); return; }
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    let w = bmp.width, h = bmp.height;
+    const k = Math.min(1, 8192 / Math.max(w, h), Math.sqrt(33554432 / (w * h)));
+    w = Math.round(w * k); h = Math.round(h * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
+    const fd = new FormData(); fd.append('file', blob, 'photo.jpg');
+    toast('Uploading photo…');
+    await api(`/api/targets/${selTargetId}/photo`, { method: 'POST', body: fd });
+    marks.reset(); saveMarks(); solveView.show(null);
+    await refresh(); viewer.setPhoto(target().photo); toast('Photo loaded. Start with the rim points.');
+  } catch (err) { toast('Could not read that photo: ' + err.message); }
+};
+
+// ------------------------------------------------------------ marks model
+const EDGE_LABELS = ['band 1 inner', 'band 1 outer', 'band 2 inner', 'band 2 outer', 'band 3 inner', 'band 3 outer'];
+const marks = {
+  stage: null, outer: [], hole: [], edges: [null, null, null, null, null, null], segments: [[]], seg: 0, trace: [], mode: 'outer',
+  reset() { this.outer = []; this.hole = []; this.edges = [null, null, null, null, null, null]; this.segments = [[]]; this.seg = 0; this.trace = []; this.mode = 'outer'; buildModes(); },
+  load(stage, m) {
+    this.stage = stage; this.reset();
+    if (m) { this.outer = m.outer || []; this.hole = m.hole || []; this.edges = m.edges || this.edges; this.segments = m.segments?.length ? m.segments : [[]]; this.trace = m.trace || []; this.seg = this.segments.length - 1; }
+    buildModes();
+  },
+  json() { return { outer: this.outer, hole: this.hole, edges: this.edges, segments: this.segments.filter(s => s.length), trace: this.trace, fitPitch: $('fitPitch').checked,
+    rangeMm: this.stage === 'boundary' ? +$('rangeSel').value : null }; },
+  lists() { // every editable point list for hit-testing
+    const l = [['outer', this.outer], ['hole', this.hole]];
+    if (this.stage === 'boundary') this.segments.forEach((s, i) => l.push(['seg' + i, s]));
+    if (this.stage === 'fine') l.push(['trace', this.trace]);
+    return l;
+  },
+};
+let saveTimer;
+function saveMarks() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => selTargetId && fetch(`/api/targets/${selTargetId}/marks`, { method: 'POST', body: JSON.stringify(marks.json()) }), 400);
+}
+function buildModes() {
+  const m = $('modes'); m.innerHTML = '';
+  const stageMode = { coarse: ['edges', 'Band edges'], boundary: ['segments', 'Boundary'], fine: ['trace', 'Crosshair arm'] }[marks.stage];
+  const modes = [['outer', 'Disc rim'], ['hole', 'Hole edge']]; if (stageMode) modes.push(stageMode);
+  for (const [id, label] of modes) {
+    const b = document.createElement('button'); b.setAttribute('aria-pressed', marks.mode === id);
+    const n = id === 'outer' ? marks.outer.length : id === 'hole' ? marks.hole.length : id === 'edges' ? marks.edges.filter(Boolean).length + '/6'
+      : id === 'segments' ? marks.segments.reduce((a, s) => a + s.length, 0) + ` in ${marks.segments.filter(s => s.length).length}` : marks.trace.length;
+    b.append(label); const c = document.createElement('span'); c.className = 'count'; c.textContent = n; b.append(c);
+    b.onclick = () => { marks.mode = id; buildModes(); viewer.draw(); };
+    m.append(b);
+  }
+  $('newSeg').hidden = marks.mode !== 'segments';
+  updateHint();
+}
+function updateHint() {
+  const h = $('viewerHint'); if (!viewer.img) { h.hidden = true; return; }
+  h.hidden = false;
+  const tips = {
+    outer: `Click 8 or more points spread around the disc's physical outer edge (not the edge of the burned area). ${marks.outer.length}/8`,
+    hole: `Click 8 or more points around the edge of the centre hole (the hole itself, not the clear plastic ring). ${marks.hole.length}/8`,
+    edges: (() => { const i = marks.edges.findIndex(e => !e); return i < 0 ? 'All six band edges marked. Drag to adjust, then Solve.' : `Click the ${EDGE_LABELS[i]} edge. Keep all six on one straight line out from the centre.`; })(),
+    segments: `Trace the light/dark boundary: click along it, point after point. Where it disappears, press "New segment" and continue elsewhere. Segment ${marks.seg + 1}: ${marks.segments[marks.seg]?.length || 0} points.`,
+    trace: `Follow one thin crosshair arm from the centre outwards, clicking along its middle. Don't jump to another arm or along a circle. ${marks.trace.length} points.`,
+  };
+  h.textContent = tips[marks.mode] || '';
+}
+
+// ------------------------------------------------------------ photo viewer / marking canvas
+const SEG_COLORS = ['#ff3fb4', '#ffd23f', '#7cff6b', '#ff8a3f', '#b18cff', '#3fffe0', '#ff5f5f', '#a0e0ff'];
+const viewer = {
+  cv: $('photoCanvas'), img: null, s: 1, ox: 0, oy: 0, sel: null, drag: null,
+  setPhoto(url) {
+    this.img = null; this.sel = null; $('viewerEmpty').hidden = !!url;
+    $('viewerEmpty').textContent = selTargetId ? 'Upload a photo of this disc. Show the whole disc, including its outer edge and the centre hole, as straight-on as you can.' : 'Pick a calibration disc on the right, then upload a photo of it.';
+    if (!url) { this.draw(); updateHint(); return; }
+    const im = new Image(); im.onload = () => { this.img = im; this.fit(); updateHint(); }; im.src = url;
+  },
+  resize() { const r = this.cv.getBoundingClientRect(), d = devicePixelRatio || 1; this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d); this.draw(); },
+  fit() { if (!this.img) return; this.resize(); const d = devicePixelRatio || 1; this.s = Math.min(this.cv.width / this.img.width, this.cv.height / this.img.height) * .96; this.ox = (this.cv.width - this.img.width * this.s) / 2; this.oy = (this.cv.height - this.img.height * this.s) / 2; this.draw(); },
+  toImg(e) { const r = this.cv.getBoundingClientRect(), d = devicePixelRatio || 1; return { x: ((e.clientX - r.left) * d - this.ox) / this.s, y: ((e.clientY - r.top) * d - this.oy) / this.s }; },
+  toScr(p) { return [p.x * this.s + this.ox, p.y * this.s + this.oy]; },
+  hit(e) {
+    const d = devicePixelRatio || 1, q = this.toImg(e), lim = 9 * d / this.s;
+    let best = null, bd = lim;
+    const check = (list, key, i) => { const p = list[i]; if (!p) return; const dist = Math.hypot(p.x - q.x, p.y - q.y); if (dist < bd) { bd = dist; best = { key, i }; } };
+    for (const [key, list] of marks.lists()) list.forEach((_, i) => check(list, key, i));
+    if (marks.stage === 'coarse') marks.edges.forEach((_, i) => check(marks.edges, 'edges', i));
+    return best;
+  },
+  listFor(key) { return key === 'outer' ? marks.outer : key === 'hole' ? marks.hole : key === 'trace' ? marks.trace : key === 'edges' ? marks.edges : marks.segments[+key.slice(3)]; },
+  draw() {
+    const c = this.cv, g = c.getContext('2d'), d = devicePixelRatio || 1;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+    if (!this.img) return;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(this.img, this.ox, this.oy, this.img.width * this.s, this.img.height * this.s);
+    const dot = (p, color, r = 4.5, label) => {
+      const [x, y] = this.toScr(p); g.beginPath(); g.arc(x, y, r * d, 0, Math.PI * 2);
+      g.fillStyle = color; g.fill(); g.lineWidth = 1.5 * d; g.strokeStyle = '#000'; g.stroke();
+      if (label) { g.font = `${11 * d}px ui-monospace, monospace`; g.lineWidth = 3 * d; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(label, x + 7 * d, y - 6 * d); g.fillStyle = '#fff'; g.fillText(label, x + 7 * d, y - 6 * d); }
+    };
+    const line = (pts, color, w = 1.5) => { if (pts.length < 2) return; g.beginPath(); pts.forEach((p, i) => { const [x, y] = this.toScr(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.strokeStyle = color; g.lineWidth = w * d; g.stroke(); };
+    // approximate centre guide from rim points
+    if (marks.outer.length >= 3) {
+      const cx = marks.outer.reduce((a, p) => a + p.x, 0) / marks.outer.length, cy = marks.outer.reduce((a, p) => a + p.y, 0) / marks.outer.length;
+      const first = marks.edges.find(Boolean);
+      if (marks.stage === 'coarse' && first) {
+        const dx = first.x - cx, dy = first.y - cy, L = 1e5 / Math.hypot(dx, dy);
+        g.setLineDash([6 * d, 6 * d]); line([{ x: cx, y: cy }, { x: cx + dx * L / 1000, y: cy + dy * L / 1000 }], 'rgba(255,255,255,.7)', 1); g.setLineDash([]);
+      }
+    }
+    const isSel = (key, i) => this.sel && this.sel.key === key && this.sel.i === i;
+    marks.outer.forEach((p, i) => dot(p, isSel('outer', i) ? '#fff' : '#13c4f0'));
+    marks.hole.forEach((p, i) => dot(p, isSel('hole', i) ? '#fff' : '#ff8a1f'));
+    if (marks.stage === 'coarse') marks.edges.forEach((p, i) => p && dot(p, isSel('edges', i) ? '#fff' : '#ff3fb4', 4.5, String(i + 1) + (i % 2 ? ' out' : ' in')));
+    if (marks.stage === 'boundary') marks.segments.forEach((s, si) => { const col = SEG_COLORS[si % SEG_COLORS.length]; line(s, col, si === marks.seg ? 2 : 1.2); s.forEach((p, i) => dot(p, isSel('seg' + si, i) ? '#fff' : col, 3.5)); });
+    if (marks.stage === 'fine') { line(marks.trace, '#ff3fb4', 1.5); marks.trace.forEach((p, i) => dot(p, isSel('trace', i) ? '#fff' : '#ff3fb4', 3.5, i === 0 ? 'start' : null)); }
+  },
+};
+new ResizeObserver(() => viewer.img ? viewer.resize() : null).observe($('viewer'));
+{
+  const cv = viewer.cv; let pan = null;
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointerdown', e => {
+    if (!viewer.img) return;
+    cv.setPointerCapture(e.pointerId);
+    if (e.button === 2 || e.button === 1 || e.shiftKey) { pan = { x: e.clientX, y: e.clientY, ox: viewer.ox, oy: viewer.oy }; return; }
+    const h = viewer.hit(e);
+    if (h) { viewer.sel = h; viewer.drag = h; $('delPt').disabled = false; viewer.draw(); return; }
+    const q = viewer.toImg(e);
+    if (q.x < 0 || q.y < 0 || q.x > viewer.img.width || q.y > viewer.img.height) return;
+    const m = marks.mode;
+    if (m === 'outer') marks.outer.push(q); else if (m === 'hole') marks.hole.push(q);
+    else if (m === 'edges') { const i = marks.edges.findIndex(x => !x); if (i < 0) { toast('All six edges are marked. Drag one to adjust or delete it first.'); return; } marks.edges[i] = q; }
+    else if (m === 'segments') marks.segments[marks.seg].push(q); else if (m === 'trace') marks.trace.push(q);
+    viewer.sel = null; $('delPt').disabled = true; buildModes(); viewer.draw(); saveMarks(); solveView.stale();
+  });
+  cv.addEventListener('pointermove', e => {
+    const d = devicePixelRatio || 1;
+    if (pan) { viewer.ox = pan.ox + (e.clientX - pan.x) * d; viewer.oy = pan.oy + (e.clientY - pan.y) * d; viewer.draw(); return; }
+    if (viewer.drag) { const q = viewer.toImg(e); viewer.listFor(viewer.drag.key)[viewer.drag.i] = q; viewer.draw(); }
+  });
+  const up = () => { if (viewer.drag) { saveMarks(); solveView.stale(); } pan = null; viewer.drag = null; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => {
+    if (!viewer.img) return; e.preventDefault();
+    const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1, mx = (e.clientX - r.left) * d, my = (e.clientY - r.top) * d;
+    const f = Math.exp(-e.deltaY * .0016), ns = Math.min(40, Math.max(.02, viewer.s * f));
+    viewer.ox = mx - (mx - viewer.ox) * ns / viewer.s; viewer.oy = my - (my - viewer.oy) * ns / viewer.s; viewer.s = ns; viewer.draw();
+  }, { passive: false });
+}
+function deleteSelected() {
+  const s = viewer.sel; if (!s) return;
+  const list = viewer.listFor(s.key);
+  if (s.key === 'edges') list[s.i] = null; else list.splice(s.i, 1);
+  viewer.sel = null; $('delPt').disabled = true; buildModes(); viewer.draw(); saveMarks(); solveView.stale();
+}
+$('delPt').onclick = deleteSelected;
+window.addEventListener('keydown', e => { if ((e.key === 'Delete' || e.key === 'Backspace') && viewer.sel && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); deleteSelected(); } });
+$('undoPt').onclick = () => {
+  const m = marks.mode;
+  if (m === 'outer') marks.outer.pop(); else if (m === 'hole') marks.hole.pop();
+  else if (m === 'edges') { const i = marks.edges.map(Boolean).lastIndexOf(true); if (i >= 0) marks.edges[i] = null; }
+  else if (m === 'segments') { if (marks.segments[marks.seg].length) marks.segments[marks.seg].pop(); else if (marks.seg > 0) { marks.segments.splice(marks.seg, 1); marks.seg--; } }
+  else if (m === 'trace') marks.trace.pop();
+  buildModes(); viewer.draw(); saveMarks(); solveView.stale();
+};
+$('newSeg').onclick = () => { if (marks.segments[marks.seg].length) { marks.segments.push([]); marks.seg = marks.segments.length - 1; } buildModes(); viewer.draw(); };
+$('fitView').onclick = () => viewer.fit();
+
+// ------------------------------------------------------------ solving
+const solveView = {
+  data: null, sel: 0,
+  stale() { if (this.data) { $('solveOut').prepend(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Points changed since this result. Solve again.' })); this.data = null; } },
+  show(d) {
+    this.data = d; this.sel = 0; const out = $('solveOut'); out.innerHTML = '';
+    if (!d) return;
+    const head = document.createElement('p'); head.className = 'note';
+    head.textContent = `Photo rectified: rim off by ${d.outerRmsPx.toFixed(1)} px, hole off by ${d.holeRmsPx.toFixed(1)} px.` + (d.rangeExpanded ? ` Search widened to ±${d.rangeMm} mm.` : '');
+    out.append(head);
+    if (d.warnings?.length) { const ul = document.createElement('ul'); ul.className = 'warnings'; for (const w of d.warnings) { const li = document.createElement('li'); li.textContent = w; ul.append(li); } out.append(ul); }
+    if (!d.candidates.length) { out.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'No usable result. Add or fix points and solve again.' })); return; }
+    const tbl = document.createElement('table'); tbl.className = 'cands';
+    tbl.innerHTML = '<thead><tr><th>Result</th><th>r0</th><th>r1</th><th>rms</th><th>max</th><th></th></tr></thead>';
+    const tb = document.createElement('tbody');
+    d.candidates.forEach((c, i) => {
+      const tr = document.createElement('tr'); if (i === this.sel) tr.className = 'sel'; tr.style.cursor = 'pointer';
+      const cells = [c.label, fmt(c.r0), fmt(c.r1), fmt(c.rmsMm, 3), fmt(c.maxMm, 3)];
+      for (const v of cells) { const td = document.createElement('td'); td.textContent = v; tr.append(td); }
+      const td = document.createElement('td'); const b = document.createElement('span'); b.className = 'badge ' + (c.accepted ? 'ok' : 'warn'); b.textContent = c.accepted ? 'good' : 'check'; td.append(b); tr.append(td);
+      tr.onclick = () => { this.sel = i; this.show(d); };
+      tb.append(tr);
+    });
+    tbl.append(tb); out.append(tbl);
+    const c = d.candidates[this.sel];
+    if (d.stage === 'fine' && (c.pitchLinear || c.pitchQuadratic || c.pitchCubic))
+      out.append(Object.assign(document.createElement('p'), { className: 'note', textContent: `Pitch terms: ${fmt(c.pitchLinear, 5)} · ${fmt(c.pitchQuadratic, 5)} · ${fmt(c.pitchCubic, 5)}` }));
+    const img = document.createElement('img'); img.className = 'overlay'; img.alt = 'Rectified photo with the predicted pattern';
+    img.src = `/api/targets/${selTargetId}/overlay/${this.sel}?t=${Date.now()}`;
+    img.onclick = () => { $('zoomImg').src = img.src; $('zoomDlg').showModal(); };
+    out.append(img);
+    out.append(Object.assign(document.createElement('p'), { className: 'note', textContent: d.stage === 'coarse'
+      ? 'Orange circles: the fitted start and end of the burned area. They should sit on the edges of the burned region.'
+      : 'Orange: where this result predicts the pattern line lies. It should run along the photographed line (and your pink points) all the way out.' }));
+    const lab = document.createElement('label'); lab.className = 'confirm';
+    const chk = document.createElement('input'); chk.type = 'checkbox';
+    lab.append(chk, d.stage === 'coarse' ? 'The circles match the burned area.' : 'The orange line follows the photographed line from inside to outside.');
+    const apply = document.createElement('button'); apply.className = 'primary'; apply.textContent = 'Apply to disc geometry'; apply.disabled = true;
+    chk.onchange = () => apply.disabled = !chk.checked;
+    apply.onclick = async () => {
+      try {
+        await post(`/api/targets/${selTargetId}/apply/${this.sel}`); await refresh();
+        const next = { coarse: 'Next: make a boundary pattern with these values and burn it on a new disc.', boundary: 'Next: make a fine pattern and burn it on a new disc.', fine: 'Applied. Burn another fine pattern to check: its arms should come out nearly straight. Or go to Picture.' }[d.stage];
+        toast(next);
+      } catch (e) { toast(e.message); }
+    };
+    out.append(lab, apply);
+  },
+};
+$('solveBtn').onclick = async () => {
+  const m = marks.json();
+  if (m.outer.length < 5 || m.hole.length < 5) { toast('Mark at least 5 (better 8) points on the disc rim and on the hole edge first.'); return; }
+  $('solveBtn').disabled = true; $('solveBtn').textContent = 'Solving…';
+  try { await fetch(`/api/targets/${selTargetId}/marks`, { method: 'POST', body: JSON.stringify(m) }); solveView.show(await post(`/api/targets/${selTargetId}/solve`, m)); refresh(); }
+  catch (e) { solveView.show(null); $('solveOut').append(Object.assign(document.createElement('p'), { className: 'note', textContent: e.message })); }
+  finally { $('solveBtn').disabled = false; $('solveBtn').textContent = 'Solve'; }
+};
+$('zoomDlg').onclick = () => $('zoomDlg').close();
+
+// ------------------------------------------------------------ picture layout (exports ±57.5 mm, as the engine samples it)
+const design = (() => {
+  const DISC_R = 60, HOLE_R = 7.5, EXPORT_PX = 2048; let IMG_R = 57.5;
+  const cv = $('discCanvas'), ctx = cv.getContext('2d');
+  const st = { src: null, proc: null, x: 0, y: 0, size: 115, rot: 0, mirror: false, bri: 0, con: 0, invert: false, bg: 'white', r0: 24.5, r1: 56.8, name: 'sample' };
+  function sample() {
+    const c = document.createElement('canvas'); c.width = c.height = 800; const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 800, 800); g.fillStyle = '#111';
+    for (let i = 0; i < 12; i++) { g.save(); g.translate(400, 400); g.rotate(i * Math.PI / 6); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 400, -.13, .13); g.closePath(); g.fill(); g.restore(); }
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(400, 400, 250, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#111'; g.font = '700 110px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SAMPLE', 400, 400);
+    return c;
+  }
+  function process() {
+    const s = st.src, k = Math.min(1, 2048 / Math.max(s.width, s.height));
+    const w = Math.max(1, Math.round(s.width * k)), h = Math.max(1, Math.round(s.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(s, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h), p = d.data;
+    const cf = (259 * (st.con * 1.275 + 255)) / (255 * (259 - st.con * 1.275));
+    for (let i = 0; i < p.length; i += 4) {
+      let v = cf * (0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2] - 128) + 128 + st.bri * 1.28;
+      if (st.invert) v = 255 - v; v = v < 0 ? 0 : v > 255 ? 255 : v;
+      // transparent pixels take the background colour
+      const a = p[i + 3] / 255, bgv = st.bg === 'white' ? 255 : 0; v = v * a + bgv * (1 - a);
+      p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0); st.proc = c;
+  }
+  function drawArt(g) {
+    g.fillStyle = st.bg === 'white' ? '#fff' : '#000'; g.fillRect(-IMG_R, -IMG_R, IMG_R * 2, IMG_R * 2);
+    if (!st.proc) return;
+    const ar = st.proc.height / st.proc.width;
+    g.save(); g.translate(st.x, st.y); g.rotate(st.rot * Math.PI / 180); if (st.mirror) g.scale(-1, 1);
+    g.imageSmoothingQuality = 'high'; g.drawImage(st.proc, -st.size / 2, -st.size * ar / 2, st.size, st.size * ar); g.restore();
+  }
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function render() {
+    if ($('tab-pic').hidden) return;
+    const d = devicePixelRatio || 1, W = Math.round(cv.clientWidth * d); if (!W) return;
+    if (cv.width !== W) { cv.width = W; cv.height = W; }
+    const k = W / (DISC_R * 2 + 4);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, W); ctx.setTransform(k, 0, 0, k, W / 2, W / 2);
+    ctx.fillStyle = css('--line'); ctx.beginPath(); ctx.arc(0, 0, DISC_R, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, DISC_R, 0, Math.PI * 2); ctx.clip(); ctx.globalAlpha = .28; drawArt(ctx); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, st.r1, 0, Math.PI * 2); ctx.arc(0, 0, st.r0, 0, Math.PI * 2, true); ctx.clip('evenodd'); drawArt(ctx); ctx.restore();
+    ctx.fillStyle = css('--stage'); ctx.beginPath(); ctx.arc(0, 0, HOLE_R, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 1.2 * d / k; ctx.strokeStyle = css('--orange');
+    for (const r of [st.r0, st.r1]) { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.setLineDash([1.2, 1.2]); ctx.strokeStyle = css('--muted'); ctx.beginPath(); ctx.arc(0, 0, DISC_R, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = css('--orange'); ctx.font = `2.6px ui-monospace, monospace`;
+    ctx.fillText(`r0 ${st.r0.toFixed(2)}`, 1, -st.r0 + 3.5); ctx.fillText(`r1 ${st.r1.toFixed(2)}`, 1, -st.r1 + 3.5);
+  }
+  let raf = 0; const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
+  const sl = [['sSize', 'oSize', 'size', v => v.toFixed(1) + ' mm'], ['sRot', 'oRot', 'rot', v => Math.round(v) + '°'], ['sX', 'oX', 'x', v => v.toFixed(2)], ['sY', 'oY', 'y', v => v.toFixed(2)], ['sBri', 'oBri', 'bri', v => Math.round(v)], ['sCon', 'oCon', 'con', v => Math.round(v)]];
+  function sync() {
+    for (const [i, o, k, f] of sl) { $(i).value = st[k]; $(o).textContent = f(st[k]); }
+    $('oDither').textContent = $('sDither').value + '%';
+    $('picMirror').setAttribute('aria-pressed', st.mirror); $('picInvert').setAttribute('aria-pressed', st.invert); $('picBg').textContent = 'Background: ' + st.bg;
+  }
+  const update = () => { sync(); redraw(); };
+  for (const [i, , k] of sl) $(i).addEventListener('input', e => { st[k] = +e.target.value; if (k === 'bri' || k === 'con') process(); update(); });
+  $('sDither').addEventListener('input', sync);
+  $('picMirror').onclick = () => { st.mirror = !st.mirror; update(); };
+  $('picInvert').onclick = () => { st.invert = !st.invert; process(); update(); };
+  $('picBg').onclick = () => { st.bg = st.bg === 'white' ? 'black' : 'white'; process(); update(); };
+  $('picCenter').onclick = () => { st.x = st.y = 0; update(); };
+  const fit = cover => { const ar = st.src.height / st.src.width, dd = st.r1 * 2; st.size = cover ? (ar < 1 ? dd / ar : dd) : (ar > 1 ? dd / ar : dd); st.x = st.y = 0; update(); };
+  $('picFill').onclick = () => fit(true); $('picFit').onclick = () => fit(false);
+  function load(file) {
+    if (!file?.type.startsWith('image/')) { toast('That file is not a picture.'); return; }
+    const im = new Image(); im.onload = () => { st.src = im; st.rot = 0; st.mirror = false; st.name = file.name.replace(/\.[^.]+$/, ''); process(); fit(true); $('picNote').textContent = `${file.name} · ${im.naturalWidth}×${im.naturalHeight}px`; if (!$('picName').value) $('picName').value = st.name.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); };
+    im.onerror = () => toast('Could not read that picture.'); im.src = URL.createObjectURL(file);
+  }
+  $('picFile').onchange = e => load(e.target.files[0]);
+  const stage = $('discStage');
+  stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drop'); });
+  stage.addEventListener('dragleave', e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove('drop'); });
+  stage.addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('drop'); load(e.dataTransfer.files[0]); });
+  window.addEventListener('paste', e => { if ($('tab-pic').hidden) return; const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) load(it.getAsFile()); });
+  const pts = new Map(); let pinch = null;
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); });
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 1) { const m = (DISC_R * 2 + 4) / cv.clientWidth; st.x += (e.clientX - prev[0]) * m; st.y += (e.clientY - prev[1]) * m; update(); }
+    else if (pts.size === 2) { const [a, b] = [...pts.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) { st.size = Math.max(5, Math.min(400, pinch.size * dist / pinch.dist)); update(); } else pinch = { dist, size: st.size }; }
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); st.size = Math.max(5, Math.min(400, st.size * Math.exp(-e.deltaY * .0015))); update(); }, { passive: false });
+  new ResizeObserver(redraw).observe(cv);
+  $('picGenerate').dataset.needsIdle = '';
+  $('picGenerate').onclick = async () => {
+    const c = document.createElement('canvas'); c.width = c.height = EXPORT_PX; const g = c.getContext('2d'), k = EXPORT_PX / (IMG_R * 2);
+    g.setTransform(k, 0, 0, k, EXPORT_PX / 2, EXPORT_PX / 2); drawArt(g);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const fd = new FormData(); fd.append('file', blob, 'layout.png'); fd.append('dither', $('sDither').value / 100);
+    fd.append('levels', $('selLevels').value); fd.append('gamma', $('chkGamma').checked); fd.append('brightness', 0); fd.append('name', $('picName').value);
+    try { await api('/api/designs', { method: 'POST', body: fd }); toast(S.kind === 'dvd' ? 'Generating the DVD image. It takes a few minutes.' : 'Generating the track. It takes about 40 seconds.'); refresh(); } catch (e) { toast(e.message); }
+  };
+  st.src = sample(); process(); update();
+  return { redraw, setRing(r0, r1, imgR) { if (st.r0 !== r0 || st.r1 !== r1 || (imgR && imgR !== IMG_R)) { st.r0 = r0; st.r1 = r1; if (imgR) IMG_R = imgR; redraw(); } } };
+})();
+
+function renderDesigns() {
+  const box = $('designList'), key = JSON.stringify(S.designs.map(d => [d.id, d.hasTrack])) + S.job.running;
+  if (box.dataset.key === key) return; box.dataset.key = key; box.innerHTML = '';
+  if (!S.designs.length) { box.innerHTML = '<p class="note">None yet.</p>'; return; }
+  for (const d of S.designs) {
+    const el = document.createElement('div'); el.className = 'design';
+    const img = document.createElement('img'); img.alt = 'Read-back preview'; img.src = d.preview || d.layout; img.onclick = () => { $('zoomImg').src = img.src; $('zoomDlg').showModal(); };
+    const code = document.createElement('code'); code.textContent = `${d.kind.toUpperCase()} · ${d.id}` + (d.hasTrack ? '' : ' (generating…)');
+    const row = document.createElement('div'); row.className = 'row';
+    const sp = d.kind === 'dvd' ? 4 : 16;
+    const t = document.createElement('button'); t.textContent = 'Test burn'; t.disabled = !d.hasTrack || S.job.running; t.onclick = () => burn(d.track, true, sp);
+    const b = document.createElement('button'); b.className = 'primary'; b.textContent = 'Burn'; b.disabled = !d.hasTrack || S.job.running; b.onclick = () => burn(d.track, false, sp);
+    const x = document.createElement('button'); x.className = 'danger'; x.textContent = 'Delete'; x.disabled = S.job.running;
+    x.onclick = () => confirmInline(row, 'Delete?', async () => { await api(`/api/designs/${d.id}`, { method: 'DELETE' }); refresh(); });
+    row.append(t, b, x); el.append(img, code, row); box.append(el);
+  }
+}
+
+let startTab = 'disc'; try { startTab = localStorage.getItem('tab') || 'disc'; } catch {}
+const hashParts = location.hash.slice(1).split(':');
+if (['disc', 'cal', 'pic'].includes(hashParts[0])) startTab = hashParts[0];
+if (hashParts[1]) { selTargetId = hashParts[1]; renderTargets.done = true; setTimeout(() => selectTarget(hashParts[1]), 800); }
+showTab(startTab);
+refresh(); checkDrive();
+})();
+</script>
+</body>
+</html>
