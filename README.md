@@ -1,3 +1,9 @@
+> **About this fork:** Disc Image Studio is the work of
+> [JiaFeiMiao-K-Cat and contributors](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio).
+> This fork only adds a **Linux web app** (CD/DVD burning and calibration from a
+> browser). The engine and calibration code are upstream's and unchanged. See
+> [`linux/README.md`](linux/README.md) for what was added and how to set it up.
+
 <div align="center">
 
 **简体中文** | [繁體中文](README.zh-TW.md) | [English](README.en.md) | [日本語](README.ja.md) | [Türkçe](README.tr.md) | [Español](README.es.md) | [Čeština](README.cs.md)
